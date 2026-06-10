@@ -1,0 +1,87 @@
+-- ============================================================
+-- Semantic model: Tourism Analytics
+-- Deployed in Microsoft Fabric as a Direct Lake dataset
+-- over the Gold Parquet/Delta tables.
+-- ============================================================
+
+
+-- ── Core measures ──────────────────────────────────────────
+
+Total Revenue USD =
+    SUM(fact_visits[revenue_usd])
+
+Total Visits =
+    COUNTROWS(fact_visits)
+
+Total Guest Nights =
+    SUMX(fact_visits, fact_visits[num_guests] * fact_visits[nights])
+
+Avg Stay Length (nights) =
+    AVERAGEX(fact_visits, fact_visits[nights])
+
+Avg Revenue per Visit USD =
+    DIVIDE([Total Revenue USD], [Total Visits])
+
+Avg Revenue per Night USD =
+    DIVIDE([Total Revenue USD], SUM(fact_visits[nights]))
+
+
+-- ── Time intelligence ──────────────────────────────────────
+
+Revenue YTD =
+    TOTALYTD([Total Revenue USD], dim_date[full_date])
+
+Revenue PYTD =
+    CALCULATE(
+        [Revenue YTD],
+        SAMEPERIODLASTYEAR(dim_date[full_date])
+    )
+
+Revenue YoY % =
+    DIVIDE(
+        [Revenue YTD] - [Revenue PYTD],
+        [Revenue PYTD]
+    )
+
+Revenue MoM % =
+    VAR CurrentMonth = [Total Revenue USD]
+    VAR PrevMonth =
+        CALCULATE(
+            [Total Revenue USD],
+            DATEADD(dim_date[full_date], -1, MONTH)
+        )
+    RETURN
+        DIVIDE(CurrentMonth - PrevMonth, PrevMonth)
+
+Visits Rolling 90d =
+    CALCULATE(
+        [Total Visits],
+        DATESINPERIOD(dim_date[full_date], LASTDATE(dim_date[full_date]), -90, DAY)
+    )
+
+
+-- ── Occupancy proxy ────────────────────────────────────────
+-- True occupancy needs hotel-level available-rooms data.
+-- This proxy uses capacity * days in period as the denominator.
+
+Occupancy Proxy % =
+    VAR GuestNights = [Total Guest Nights]
+    VAR CapacityNights =
+        SUMX(
+            VALUES(dim_hotel[hotel_key]),
+            RELATED(dim_hotel[capacity]) * DISTINCTCOUNT(dim_date[full_date])
+        )
+    RETURN
+        DIVIDE(GuestNights, CapacityNights)
+
+
+-- ── Market mix ─────────────────────────────────────────────
+
+Top Nationality =
+    TOPN(1, VALUES(fact_visits[nationality]), [Total Visits], DESC)
+
+International Visit % =
+    DIVIDE(
+        CALCULATE([Total Visits], fact_visits[nationality] <> "MA"),
+        [Total Visits]
+    )

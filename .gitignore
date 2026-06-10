@@ -1,0 +1,13 @@
+data/bronze/
+data/silver/
+data/gold/
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+.pytest_cache/
+dist/
+build/
+
+data/raw/hotels_raw.csv
+data/raw/visits_raw.csv
